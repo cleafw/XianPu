@@ -256,8 +256,11 @@ export function drawScore(element: HTMLElement, project: Project, part: string |
   const settings = scoreSettings()
   settings.display.scale = scale
   if (print) settings.display.padding = [6, 8]
+  const currentPart = part ? project.tracks.find((track) => track.id === part) : undefined
+  const layout = currentPart?.layout ?? project.layout
+  settings.notation.elements.set(NotationElement.BarNumber, (layout.showBarNumbers ?? project.layout.showBarNumbers) !== false)
+  settings.notation.elements.set(NotationElement.TrackNames, (layout.showTrackNames ?? project.layout.showTrackNames) !== false)
   const { score, tracks } = buildScore(project, part, settings, language)
-  const layout = part ? tracks[0].layout : project.layout
   const gap = part ? 0 : project.layout.trackGap ?? settings.display.trackStaffPaddingBetween
   settings.display.trackStaffPaddingBetween = Math.max(0, gap)
   if (print && part && !project.intro && tracks[0]?.layout.compressRests && !tracks[0].layout.pageBreaks?.length && !tracks[0].layout.systemBreaks?.length && !project.measures.some((measure) => measure.simile || measure.rehearsal || measure.directions?.length) &&

@@ -2,6 +2,7 @@
 
 use std::{io::{Read, Write}, path::{Path, PathBuf}};
 use tauri::{Emitter, Manager, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse};
+mod updates;
 
 const MIN_TOOL_PANEL_HEIGHT: f64 = 90.0;
 const MAX_PROJECT_BYTES: usize = 16 * 1024 * 1024;
@@ -168,18 +169,38 @@ fn system_language() -> &'static str {
 
 #[tauri::command]
 fn open_creator_page() -> Result<(), String> {
+    open_https_page("https://space.bilibili.com/40005809").map_err(|_| "无法打开 B 站主页。".into())
+}
+
+#[tauri::command]
+fn open_update_page(url: String) -> Result<(), String> {
+    let url = if url.is_empty() {
+        option_env!("LEAF_NOTATION_QUARK_SHARE").filter(|link| !link.is_empty())
+            .unwrap_or("https://github.com/cleafw/XianPu/releases/latest")
+    } else { &url };
+    let parsed = tauri::Url::parse(url).map_err(io_error)?;
+    if parsed.scheme() != "https" || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("HTTPS required".into());
+    }
+    open_https_page(parsed.as_str())
+}
+
+fn open_https_page(url: &str) -> Result<(), String> {
     use std::ptr::{null, null_mut};
     use windows_sys::{w, Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}};
 
+    let address: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
     let result = unsafe {
-        ShellExecuteW(null_mut(), w!("open"), w!("https://space.bilibili.com/40005809"), null(), null(), SW_SHOWNORMAL)
+        ShellExecuteW(null_mut(), w!("open"), address.as_ptr(), null(), null(), SW_SHOWNORMAL)
     };
-    if result as isize > 32 { Ok(()) } else { Err("无法打开 B 站主页。".into()) }
+    if result as isize > 32 { Ok(()) } else { Err("无法打开链接。".into()) }
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .setup(|app| {
             let config = app.config().app.windows.iter().find(|window| window.label == "main")
                 .ok_or("主窗口配置缺失")?;
@@ -222,7 +243,7 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![existing_project_paths, read_project, read_midi, write_project, export_pdf, write_png, system_language, open_creator_page, fit_tool_panel])
+        .invoke_handler(tauri::generate_handler![existing_project_paths, read_project, read_midi, write_project, export_pdf, write_png, system_language, open_creator_page, open_update_page, fit_tool_panel, updates::check_update, updates::install_update])
         .run(tauri::generate_context!())
         .expect("could not start Leaf Notation");
 }

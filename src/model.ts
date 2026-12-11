@@ -33,7 +33,7 @@ export type Beat = {
 export type NumberedKeyLayout = { hidden?: boolean; x?: number; y?: number }
 export type ScoreLabelKind = 'key' | 'tempo'
 export const trackGapLimits = [-120, 100] as const
-export type Layout = { mode?: Mode; barsPerLine: number; systemsPerPage: number; pageSystemLimit?: number; paper?: Paper; systemBreaks?: number[]; pageBreaks?: number[]; compressRests?: boolean; printHeader?: string; printFooter?: string; showPageNumbers?: boolean; trackGap?: number; numberedKey?: NumberedKeyLayout; hiddenLabels?: Partial<Record<ScoreLabelKind, number[]>> }
+export type Layout = { mode?: Mode; barsPerLine: number; systemsPerPage: number; pageSystemLimit?: number; paper?: Paper; systemBreaks?: number[]; pageBreaks?: number[]; compressRests?: boolean; printHeader?: string; printFooter?: string; showPageNumbers?: boolean; showBarNumbers?: boolean; showTrackNames?: boolean; trackGap?: number; numberedKey?: NumberedKeyLayout; hiddenLabels?: Partial<Record<ScoreLabelKind, number[]>> }
 export type Voice = { staff?: 0 | 1; bars: Beat[][] }
 export type Track = {
   id: string; name: string; kind: Kind; mode: Mode; sound?: number; tuning: number[]; bars: Beat[][]; layout: Layout
@@ -418,7 +418,7 @@ const layoutValid = (value: unknown) => object(value) && number(value.barsPerLin
   (value.pageSystemLimit === undefined || number(value.pageSystemLimit, 0, 6)) &&
   (value.mode === undefined || modeValid(value.mode)) &&
   (value.paper === undefined || validPaper(value.paper)) &&
-  flag(value.compressRests) && flag(value.showPageNumbers) &&
+  flag(value.compressRests) && flag(value.showPageNumbers) && flag(value.showBarNumbers) && flag(value.showTrackNames) &&
   (value.printHeader === undefined || string(value.printHeader, 80)) &&
   (value.printFooter === undefined || string(value.printFooter, 80)) &&
   [value.systemBreaks, value.pageBreaks].every((items) => items === undefined ||

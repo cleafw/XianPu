@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Leaf Notation",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "identifier": "com.xianpu.score",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -49,6 +49,13 @@
     },
     "resources": {
       "../licenses/": "licenses/"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEExQTMyNjJFQjcyQUZDRTIKUldUaS9DcTNMaWFqb2V0aFhWdFdFbXhidnI3RUlDN0I1VWp1SnZPd2gwR3V1UkgzMm95dGNiZGkK",
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
     }
   }
 }

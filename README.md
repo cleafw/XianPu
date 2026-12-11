@@ -28,6 +28,16 @@
 
 ## 构建和检查
 
+**软件更新。** Windows 桌面版启动时检查更新，也可以从顶部「软件更新」手动检查。程序比较各渠道版本，同一版本下载或校验失败时会尝试其他渠道。点「下载并安装更新」后会先保存正在编辑的工程，校验发布签名，再安装并重启。
+
+- **夸克网盘。** 填写安装包所在的夸克分享链接后点「检查更新」。自动检测和下载用默认 WSL 发行版中的[夸克官方 CLI](https://github.com/quark-clouddrive/quarkclouddrive_offical)。按夸克说明安装后运行 CLI 的 `login` 命令授权一次。安装时程序会将选中的安装包和签名转存到用户网盘的 `Leaf Notation Updates` 目录，再下载到临时目录安装。分享目录建议直接放成对的安装包与签名。
+- **本地文件夹。** 也可点「打开下载页面」，用夸克客户端或浏览器下载同版本的安装包和签名，再点「选择更新文件夹」。后续启动或手动检查时会检测该目录中更新的版本。文件名需保持原样，例如 `Leaf Notation_0.4.1_x64-setup.exe` 和 `Leaf Notation_0.4.1_x64-setup.exe.sig`。
+- **HTTPS 镜像。** 已有直连镜像的用户可填写其 HTTPS 更新清单地址。
+
+**发布带自动更新的 Windows 版本。** 将 `package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本统一，提交后创建相应的版本标签，运行 GitHub Actions 的 `Build signed Windows update`。工作流使用仓库机密 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，签名密钥必须与程序内置的公钥配对。检查草稿 Release 的安装包、`.sig` 和 `latest.json` 后发布。安装器和清单必须允许客户端匿名下载；如果源码仓库改为私有，请通过单独的公开下载渠道分发更新。
+
+只有夸克网盘也可以分发更新。每次把带版本号的 Windows 安装包与同名 `.sig` 一起放进同一个分享目录，保留分享链接。可把可公开发布的分享链接存为仓库变量 `LEAF_NOTATION_QUARK_SHARE`，让后续构建默认带上该链接。使用 HTTPS 镜像时，镜像清单中的平台 `url` 应指向镜像上的安装包，`signature` 保留原值，清单地址可设为 `LEAF_NOTATION_UPDATE_MIRROR`。已有的 `v0.4.0` Release 早于这项功能，需要先手动安装含更新功能的版本。
+
 - 运行 `npm ci` 安装依赖。
 - 运行 `npm run desktop -- dev` 启动桌面开发版，或运行 `npm run dev` 检查界面。
 - 运行 `npm test` 检查工程数据，运行 `npx playwright test` 使用本机 Edge 检查编辑流程。

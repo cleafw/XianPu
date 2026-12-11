@@ -4,6 +4,7 @@ import { PanelWidthHandle, ToolPanel, PanelsSuspended } from './ToolPanel'
 import { eventElement, listenWorkspaceKeys } from './panelWindows'
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type CSSProperties, type MouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { Editor } from './Editor'
 import { appName, displayMessage, languageKey, languageOf, LanguageContext, message, readLanguagePreference, translate, useLanguage,
   type Language, type LanguagePreference, type Message, type TextKey, type Translate } from './i18n'
@@ -125,6 +126,15 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
     return { top: value, right: value, bottom: value, left: value }
   })
   const [busy, setBusy] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [update, setUpdate] = useState<{ version: string; notes?: string; channel: 'github' | 'mirror' | 'quark' | 'local' } | null>(null)
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'current' | 'failed' | 'installing' | 'installFailed'>('idle')
+  const [updateProgress, setUpdateProgress] = useState<{ received: number; total?: number }>()
+  const [mirror, setMirror] = useState(() => localStorage.getItem('leaf.update.mirror') ?? '')
+  const [downloadPage, setDownloadPage] = useState(() => localStorage.getItem('leaf.update.downloadPage') ?? '')
+  const [updateFolder, setUpdateFolder] = useState(() => localStorage.getItem('leaf.update.folder') ?? '')
+  const [updateErrors, setUpdateErrors] = useState<string[]>([])
+  const checkingUpdate = useRef(false)
   const [printJob, setPrintJob] = useState<PrintJob | null>(null)
   const [previewPages, setPreviewPages] = useState(0)
   const [zoom, setZoom] = useState(100)
@@ -307,6 +317,57 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
     if (activeRef.current.dirty) setConfirmation(action)
     else action()
   }
+  async function checkForUpdate(manual = false) {
+    if (!storage.desktop || checkingUpdate.current) return
+    if (manual) {
+      localStorage.setItem('leaf.update.mirror', mirror.trim())
+      localStorage.setItem('leaf.update.downloadPage', downloadPage.trim())
+      localStorage.setItem('leaf.update.folder', updateFolder)
+    }
+    checkingUpdate.current = true
+    setUpdateState('checking')
+    setUpdateErrors([])
+    try {
+      const { release, checked, errors } = await invoke<{ release: typeof update; checked: boolean; errors: string[] }>(
+        'check_update', { mirror: mirror.trim(), quarkShare: downloadPage.trim(), localFolder: updateFolder },
+      )
+      setUpdate(release)
+      setUpdateErrors(errors)
+      setUpdateState(release ? 'idle' : checked ? 'current' : 'failed')
+      if (release) setUpdateOpen(true)
+    } catch {
+      setUpdate(null)
+      setUpdateState('failed')
+    } finally {
+      checkingUpdate.current = false
+    }
+  }
+  useEffect(() => {
+    if (!storage.desktop) return
+    const timer = window.setTimeout(() => void checkForUpdate(), 2000)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  async function installUpdate() {
+    if (!update || busy || updateState === 'installing' || checkingUpdate.current) return
+    setBusy(true)
+    setUpdateState('installing')
+    setUpdateProgress(undefined)
+    if (activeRef.current.dirty && !await persist()) {
+      setBusy(false)
+      setUpdateState('idle')
+      return
+    }
+    const progress = new Channel<NonNullable<typeof updateProgress>>()
+    progress.onmessage = setUpdateProgress
+    try {
+      await invoke('install_update', { version: update.version, progress })
+    } catch (reason) {
+      setUpdateState('installFailed')
+      setUpdateErrors([String(reason)])
+      setBusy(false)
+    }
+  }
   function discard(action: () => void) {
     try { localStorage.removeItem(storage.recoveryKey) } catch { /* Storage can be unavailable. */ }
     setRecovery(null)
@@ -406,7 +467,7 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
   }, [dirty])
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || scoreLabel) return
+      if (event.defaultPrevented || event.isComposing || scoreLabel || (updateOpen && !panel && !confirm)) return
       if (event.key === 'Escape' && !panel && !confirm && !pasteWarning && !barMenu) {
         setSelectedBars([])
         rangeAnchor.current = null
@@ -1065,8 +1126,12 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
           </button>
           <button className="primary" onClick={showExport}>{t('导出')}</button>
         </> : <span className="tag">{t('离线写谱工作台')}</span>}
+          {storage.desktop && <button className="quiet" disabled={busy} onClick={() => {
+            setUpdateOpen(true)
+            if (!update) void checkForUpdate()
+          }}>{t('软件更新')}</button>}
           <a className="contact-link quiet" href={creatorPage} target="_blank" rel="noopener noreferrer"
-            onClick={openCreatorPage}>{t('联系我们')}</a>
+            onClick={openCreatorPage}>{t('联系UP主')}</a>
         </div>
       </header>
       {!project ? <main className="home">
@@ -1431,7 +1496,15 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
         <label className="checkbox"><input type="checkbox" checked={!(viewLayout?.numberedKey ?? project.layout.numberedKey)?.hidden}
           onChange={(event) => patchLayout({ numberedKey: { ...(viewLayout?.numberedKey ?? project.layout.numberedKey), hidden: !event.target.checked } })} />
           {t('显示简谱调号')}</label>
+        <label className="checkbox"><input type="checkbox" checked={(viewLayout?.showBarNumbers ?? project.layout.showBarNumbers) !== false}
+          onChange={(event) => patchLayout({ showBarNumbers: event.target.checked })} />
+          {t('显示小节号')}</label>
+        <label className="checkbox"><input type="checkbox" checked={(viewLayout?.showTrackNames ?? project.layout.showTrackNames) !== false}
+          onChange={(event) => patchLayout({ showTrackNames: event.target.checked })} />
+          {t('显示声部名称')}</label>
         {activePart && viewLayout?.numberedKey && <button onClick={() => patchLayout({ numberedKey: undefined })}>{t('简谱调号跟随总谱')}</button>}
+        {activePart && (viewLayout?.showBarNumbers !== undefined || viewLayout?.showTrackNames !== undefined) &&
+          <button onClick={() => patchLayout({ showBarNumbers: undefined, showTrackNames: undefined })}>{t('小节号与声部名跟随总谱')}</button>}
         {viewLayout?.hiddenLabels && <button onClick={() => patchLayout({ hiddenLabels: undefined })}>{t('恢复已隐藏的调号和速度')}</button>}
       </fieldset>
       <label>{t('弱起 · 首小节拍数')}<select value={project.pickup} onChange={(e) => commit((score) => ({ ...score, pickup: Number(e.target.value) }))}>
@@ -1559,6 +1632,54 @@ function App({ preference, setPreference }: { preference: LanguagePreference; se
     {panel === 'midi-report' && <Modal title={t('MIDI 导入详情')} close={() => setPanel(null)}>
       <ul>{midiWarnings.map((key) => <li key={key}>{t(key)}</li>)}</ul>
     </Modal>}
+    {updateOpen && !panel && !confirm && !scoreLabel && !pasteWarning && (!busy || updateState === 'installing') &&
+      <Modal title={t('软件更新')} close={() => { if (updateState !== 'installing') setUpdateOpen(false) }}>
+        {update && <p><strong>{t('发现新版本 {version}', { version: update.version })}</strong></p>}
+        {update && <p>{t('更新来源：{source}', { source: update.channel === 'quark' ? t('夸克网盘') : update.channel === 'local' ? t('本地文件夹') : update.channel === 'mirror' ? t('国内镜像') : 'GitHub' })}</p>}
+        {update?.channel === 'quark' && updateState !== 'installing' && <p>{t('从夸克安装时，软件会先将安装包和签名转存到你的网盘，再下载。')}</p>}
+        {update?.notes && <p className="update-notes">{update.notes}</p>}
+        {updateState === 'checking' && <p role="status">{t('正在检查更新…')}</p>}
+        {updateState === 'current' && <p role="status">{t('当前渠道没有可用的新版本。')}</p>}
+        {updateState === 'failed' && <p role="alert">{t('无法读取更新渠道，请检查网络或镜像地址。')}</p>}
+        {updateState === 'installFailed' && <p role="alert">{t('更新安装失败，请重试或使用手动下载。')}</p>}
+        {updateState === 'installing' && <>
+          <p role="status">{t(update?.channel === 'local' ? '正在校验并安装更新，安装后会重新启动。' : '正在下载并验证更新，安装后会重新启动。')}</p>
+          {update?.channel !== 'local' && <progress aria-label={t('下载进度')} max={updateProgress?.total || 1} value={updateProgress?.total ? updateProgress.received : undefined} />}
+        </>}
+        {updateState !== 'installing' && <>
+          {error && <p role="alert">{displayMessage(t, error)}</p>}
+          <div className="inline">
+            {update && <button className="primary" disabled={checkingUpdate.current} onClick={() => void installUpdate()}>
+              {t(dirty ? '保存工程并更新' : update.channel === 'local' ? '校验并安装更新' : '下载并安装更新')}</button>}
+            <button disabled={checkingUpdate.current} onClick={() => void checkForUpdate(true)}>{t('检查更新')}</button>
+          </div>
+          <label>{t('国内更新清单地址（HTTPS）')}<input type="url" value={mirror} placeholder="https://…" onChange={(event) => setMirror(event.target.value)} /></label>
+          <label>{t('夸克网盘分享链接')}<input type="url" value={downloadPage} placeholder="https://pan.quark.cn/s/…" onChange={(event) => setDownloadPage(event.target.value)} /></label>
+          <p>{t('网盘自动更新需要在 WSL 中安装并登录夸克官方命令行工具。也可以把安装包和签名下载到同一个文件夹，再选择该文件夹。')}</p>
+          <label>{t('本地更新文件夹')}<input readOnly value={updateFolder} /></label>
+          <div className="inline">
+            <button onClick={async () => {
+              const folder = await storage.pickUpdateFolder(t)
+              if (folder) {
+                setUpdateFolder(folder)
+                localStorage.setItem('leaf.update.folder', folder)
+              }
+            }}>{t('选择更新文件夹')}</button>
+            {updateFolder && <button onClick={() => {
+              setUpdateFolder('')
+              localStorage.removeItem('leaf.update.folder')
+            }}>{t('清除文件夹')}</button>}
+          </div>
+          <button onClick={() => {
+            localStorage.setItem('leaf.update.downloadPage', downloadPage.trim())
+            void invoke('open_update_page', { url: downloadPage.trim() })
+              .catch(() => setError(message('无法打开下载地址。')))
+          }}>{t('打开下载页面')}</button>
+          {!!updateErrors.length && <details><summary>{t(updateState === 'current' ? '部分更新渠道检查失败。' : '更新渠道详情')}</summary>
+            <ul>{updateErrors.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
+          </details>}
+        </>}
+      </Modal>}
     {confirm && <Modal title={t('保存当前工程？')} close={() => setConfirmation(null)}>
       <p>{t('当前工程有未保存的改动。')}</p><div className="inline"><button className="primary" onClick={async () => {
         if (await persist() && pendingConfirmation.current === confirm) { setConfirmation(null); confirm() }

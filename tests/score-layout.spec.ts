@@ -141,3 +141,64 @@ test('maps percussion, navigation, simile and verse lines into native notation',
   expect(engraving.text).toContain('\ue500') // SMuFL Repeat1Bar
   expect(engraving.text).toContain('\ue501') // SMuFL Repeat2Bars
 })
+
+test('hides bar numbers and track names in score rendering, persistence, and UI toggles', async ({ page }) => {
+  await page.goto('/')
+  const rendered = await page.evaluate(async () => {
+    const { createProject, parseProject } = await import('/src/model.ts') as typeof import('../src/model')
+    const { drawScore } = await import('/src/score.ts') as typeof import('../src/score')
+    const project = createProject('song')
+    project.tracks[0].name = '简谱'
+
+    const collectTexts = async (target: typeof project, part: string | null) => {
+      const element = document.body.appendChild(document.createElement('div'))
+      const loaded = parseProject(JSON.stringify(target))
+      const api = await new Promise<ReturnType<typeof drawScore>>((resolve, reject) => {
+        const drawing = drawScore(element, loaded, part, 1, 'zh', () => queueMicrotask(() => resolve(drawing)), reject)
+      })
+      const texts = [...element.querySelectorAll('svg text')].map((node) => ({
+        text: (node.textContent ?? '').trim(),
+        fill: node.getAttribute('fill') ?? '',
+      }))
+      api.destroy()
+      element.remove()
+      return texts
+    }
+
+    const defaultTexts = await collectTexts(project, project.tracks[0].id)
+    project.layout.showBarNumbers = false
+    project.layout.showTrackNames = false
+    const hiddenFullTexts = await collectTexts(project, project.tracks[0].id)
+    project.tracks[0].layout.showBarNumbers = true
+    project.tracks[0].layout.showTrackNames = true
+    const overridePartTexts = await collectTexts(project, project.tracks[0].id)
+    return { defaultTexts, hiddenFullTexts, overridePartTexts }
+  })
+
+  const hasTrackName = (items: { text: string }[]) => items.some((item) => item.text === '简谱')
+  const hasBarNumber2 = (items: { text: string; fill: string }[]) =>
+    items.some((item) => item.text === '2' && item.fill.toLowerCase() === '#c80000')
+
+  expect(hasTrackName(rendered.defaultTexts)).toBe(true)
+  expect(hasBarNumber2(rendered.defaultTexts)).toBe(true)
+  expect(hasTrackName(rendered.hiddenFullTexts)).toBe(false)
+  expect(hasBarNumber2(rendered.hiddenFullTexts)).toBe(false)
+  expect(hasTrackName(rendered.overridePartTexts)).toBe(true)
+  expect(hasBarNumber2(rendered.overridePartTexts)).toBe(true)
+
+  await page.getByRole('button', { name: /打开弹唱示例/ }).click()
+  await expect(page.locator('.at-surface svg').first()).toBeVisible()
+  await page.getByRole('button', { name: '曲谱设置', exact: true }).click()
+  const barNumberBox = page.getByLabel('显示小节号')
+  const trackNameBox = page.getByLabel('显示声部名称')
+  await expect(barNumberBox).toBeChecked()
+  await expect(trackNameBox).toBeChecked()
+  await barNumberBox.uncheck()
+  await trackNameBox.uncheck()
+  await expect(barNumberBox).not.toBeChecked()
+  await expect(trackNameBox).not.toBeChecked()
+  await expect.poll(async () => {
+    return page.locator('.at-surface svg text').evaluateAll((nodes) =>
+      nodes.some((node) => (node.textContent ?? '').trim() === '2' && (node.getAttribute('fill') ?? '').toLowerCase() === '#c80000'))
+  }).toBe(false)
+})

@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 
-test('offers Contact us on the home screen and in the score editor', async ({ page, context }) => {
+test('links to the creator from the home screen and score editor', async ({ page, context }) => {
   const profile = 'https://space.bilibili.com/40005809'
   await context.route(profile, (route) => route.fulfill({ body: 'Bilibili profile' }))
   await page.goto('/')
-  const contact = page.getByRole('link', { name: '联系我们', exact: true })
+  const contact = page.getByRole('link', { name: '联系UP主', exact: true })
   await expect(contact).toBeVisible()
   await page.getByRole('button', { name: '打开弹唱示例' }).click()
   await expect(contact).toHaveAttribute('href', profile)
